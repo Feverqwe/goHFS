@@ -41,7 +41,7 @@ Windows, and keeps its configuration and UI preferences in a local profile.
 
 ## Requirements
 
-- [Go 1.25 or newer](https://go.dev/dl/)
+- [Go 1.26 or newer](https://go.dev/dl/)
 - [Node.js 24](https://nodejs.org/) and npm (the version is pinned in `.nvmrc`)
 - Optional: [ffmpeg](https://ffmpeg.org/) on `PATH` for thumbnails and previews
 

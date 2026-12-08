@@ -1,6 +1,6 @@
 import {defineConfig} from '@rspack/cli';
 import {rspack} from '@rspack/core';
-import * as Path from 'path';
+import * as Path from 'node:path';
 
 export default defineConfig({
   experiments: {
@@ -14,7 +14,7 @@ export default defineConfig({
     filename: '[name]-[contenthash].js',
     chunkFilename: '[contenthash].chunk.js',
     publicPath: '/~/www',
-    path: Path.resolve(__dirname, './dist'),
+    path: Path.resolve(import.meta.dirname, './dist'),
   },
   optimization: {
     splitChunks: {
