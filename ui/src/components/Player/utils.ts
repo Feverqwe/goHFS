@@ -44,4 +44,10 @@ export function readPlaybackPosition(
   return undefined;
 }
 
+export function releasePointerButtonFocus({detail, target}: Pick<MouseEvent, 'detail' | 'target'>) {
+  if (detail > 0 && target instanceof Element) {
+    target.closest('button')?.blur();
+  }
+}
+
 export const isSafari = 'safari' in window;

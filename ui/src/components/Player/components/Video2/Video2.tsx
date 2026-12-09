@@ -19,7 +19,7 @@ import {getSidV2} from '../../../../tools/common';
 import {queryKeys} from '../../../../tools/queryClient';
 import {TITLE} from '../../constants';
 import {VideoMetadata} from '../../types';
-import {getPlaybackProgressKey} from '../../utils';
+import {getPlaybackProgressKey, releasePointerButtonFocus} from '../../utils';
 import UrlDialogCtx from '../UrlDialog/UrlDialogCtx';
 import {
   DEBUG_EVENTS,
@@ -78,6 +78,16 @@ function blurFocusedPlayerControlOnEscape(event: KeyboardEvent): boolean {
   }
   focusedElement.blur();
   return true;
+}
+
+function releaseBigPlayFocus(event: MouseEvent): void {
+  if (event.detail === 0 || !(event.target instanceof Element)) return;
+  const bigPlay = event.target.closest('.vjs-big-play-button');
+  const focused = document.activeElement;
+  // Video.js can move pointer focus from the large play button to Play/Pause.
+  if (bigPlay && focused instanceof HTMLElement && focused.matches('.vjs-play-control')) {
+    focused.blur();
+  }
 }
 
 const Video2: FC<Video2Props> = ({
@@ -181,6 +191,13 @@ const Video2: FC<Video2Props> = ({
       textTrackSettings: false,
     });
     const playerElement = player.el() as HTMLElement;
+    const volumePanel = player.getChild('controlBar')?.getChild('volumePanel');
+    const volumeBar = volumePanel?.getChild('volumeControl')?.getChild('volumeBar');
+    const releaseVolumeFocus = () => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && volumePanel?.el().contains(focused)) focused.blur();
+    };
+    volumeBar?.on('sliderinactive', releaseVolumeFocus);
     const liveTracker = player.getChild('liveTracker') as LiveTracker | undefined;
     if (isMobileTouch) {
       player.addClass('vjs-mobile-touch');
@@ -276,6 +293,7 @@ const Video2: FC<Video2Props> = ({
 
       const direction = event.deltaY < 0 ? 1 : -1;
       adjustVolume(direction);
+      releaseVolumeFocus();
       event.preventDefault();
       event.stopPropagation();
     };
@@ -557,6 +575,9 @@ const Video2: FC<Video2Props> = ({
       });
     }
     document.addEventListener('keydown', onKeydown, true);
+    // Release focus before playlist navigation can carry it to the next player.
+    playerElement.addEventListener('click', releasePointerButtonFocus, true);
+    playerElement.addEventListener('click', releaseBigPlayFocus);
     playerElement.addEventListener('wheel', onVolumeWheel, {passive: false});
     playerElement.addEventListener('touchstart', onTouchStart, {capture: true, passive: true});
     playerElement.addEventListener('touchend', onTouchEnd, {capture: true, passive: false});
@@ -590,6 +611,8 @@ const Video2: FC<Video2Props> = ({
       setSettingsAnchorEl(null);
       setSettingsControls(undefined);
       document.removeEventListener('keydown', onKeydown, true);
+      playerElement.removeEventListener('click', releasePointerButtonFocus, true);
+      playerElement.removeEventListener('click', releaseBigPlayFocus);
       playerElement.removeEventListener('wheel', onVolumeWheel);
       playerElement.removeEventListener('touchstart', onTouchStart, true);
       playerElement.removeEventListener('touchend', onTouchEnd, true);

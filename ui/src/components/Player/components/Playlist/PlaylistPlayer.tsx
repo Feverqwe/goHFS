@@ -17,6 +17,7 @@ import PauseIcon from '@mui/icons-material/Pause';
 import SearchIcon from '@mui/icons-material/Search';
 import {getSidV2} from '../../../../tools/common';
 import {defaultPlaylistSettings, type PlaylistEntry, type PlaylistSettings} from '../../playlist';
+import {releasePointerButtonFocus} from '../../utils';
 import Video2 from '../Video2/Video2';
 import {formatTime} from '../Video2/utils';
 import PlaylistToolbar from './PlaylistToolbar';
@@ -164,9 +165,9 @@ export default function PlaylistPlayer({
       setShuffled(shuffleFrom(playlist, entry));
     }
   };
-  const closePanel = () => {
+  const closePanel = (event: React.MouseEvent<HTMLButtonElement>) => {
     setPanelOpen(false);
-    panelButtonRef.current?.focus();
+    if (event.detail === 0) panelButtonRef.current?.focus();
   };
   const handleEnded = () => {
     if (repeat === 'one' || (repeat === 'all' && !next)) play(current, {restart: true});
@@ -243,6 +244,7 @@ export default function PlaylistPlayer({
           id={panelId}
           component="aside"
           aria-label="Playlist"
+          onClickCapture={releasePointerButtonFocus}
           sx={{
             display: 'flex',
             flexDirection: 'column',
