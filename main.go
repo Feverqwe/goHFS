@@ -23,6 +23,9 @@ func main() {
 		storage:      boltstorage.GetStorage(internal.GetBoltStoragePath()),
 		powerControl: internal.GetPowerControl(),
 	}
+	if service.powerControl != nil {
+		defer service.powerControl.Close()
+	}
 	if err := service.reload(); err != nil {
 		log.Println("Start HTTP server:", err)
 	}

@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"errors"
 	"image"
 	"image/jpeg"
 	"os"
@@ -48,5 +49,35 @@ func TestPreviewOfNarrowImage(t *testing.T) {
 				t.Errorf("preview size = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestPreviewPublishesOnlyAfterGeneratorSucceeds(t *testing.T) {
+	m := &PreviewManager{cacheDir: t.TempDir()}
+	task := PreviewTask{PreviewID: "version.jpg"}
+	finalPath := m.GetPreviewPath(task.PreviewID)
+	failure := errors.New("generation interrupted")
+	generate := func(result error) func(string, string) error {
+		return func(_ string, output string) error {
+			if err := os.WriteFile(output, []byte("generated"), 0600); err != nil {
+				return err
+			}
+			if _, err := os.Stat(finalPath); !os.IsNotExist(err) {
+				t.Errorf("preview became visible while the generator was running: %v", err)
+			}
+			return result
+		}
+	}
+	if err := m.publishPreview(task, generate(failure)); !errors.Is(err, failure) {
+		t.Fatalf("generation error = %v, want %v", err, failure)
+	}
+	if files, err := os.ReadDir(m.cacheDir); err != nil || len(files) != 0 {
+		t.Fatalf("failed generation left files behind: %v, %v", files, err)
+	}
+	if err := m.publishPreview(task, generate(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(finalPath); err != nil || string(data) != "generated" {
+		t.Fatalf("published preview = %q, %v", data, err)
 	}
 }

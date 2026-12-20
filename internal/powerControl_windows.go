@@ -3,86 +3,57 @@
 package internal
 
 import (
+	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
-	"sync/atomic"
-	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-type PowerControl struct {
-	count int32
-	ch    chan int
-}
+const (
+	powerRequestContextSimpleString = 1
+	powerRequestSystemRequired      = 1
+)
 
-func (self *PowerControl) Inc() {
-	if atomic.LoadInt32(&self.count) == 0 {
-		self.ch <- 1
-	}
-	atomic.AddInt32(&self.count, 1)
-}
-
-func (self *PowerControl) Dec() {
-	count := atomic.AddInt32(&self.count, -1)
-	if count == 0 {
-		self.ch <- 0
-	}
-}
-
-type ULONG uint32
-type DWORD uint32
-type LPWSTR *uint16
-
-type SimpleReasonString struct {
-	SimpleReasonString *uint16
-}
-
-type REASON_CONTEXT struct {
-	Version ULONG
-	Flags   DWORD
-	Reason  SimpleReasonString
+type powerRequestReason struct {
+	version            uint32
+	flags              uint32
+	simpleReasonString *uint16
+	// Space for the rest of the Detailed member of the Win32 Reason union.
+	_ [2]uint32
+	_ uintptr
 }
 
 func GetPowerControl() *PowerControl {
-	kernel32 := syscall.NewLazyDLL("kernel32.dll")
-	powerControl := &PowerControl{
-		ch: make(chan int),
-	}
-	go func() {
-		powerCreateRequest := kernel32.NewProc("PowerCreateRequest")
-		powerSetRequest := kernel32.NewProc("PowerSetRequest")
-		powerClearRequest := kernel32.NewProc("PowerClearRequest")
-		var ctx uintptr
-		for {
-			v := <-powerControl.ch
-			switch v {
-			case 1:
-				sr, err := windows.UTF16PtrFromString("Active connection")
-				if err != nil {
-					panic(err)
-				}
-				reason := &REASON_CONTEXT{
-					Version: 0,
-					Flags:   0x1,
-					Reason:  SimpleReasonString{sr},
-				}
-				pCtx, errNum, status := powerCreateRequest.Call(uintptr(unsafe.Pointer(reason)))
-				ctx = pCtx
-				if errNum != 0 {
-					fmt.Println("powerCreateRequest error", status)
-				} else {
-					_, errNum, status := powerSetRequest.Call(ctx, uintptr(0x3))
-					if errNum != 0 {
-						fmt.Println("powerSetRequest error", status)
-					}
-				}
-			case 0:
-				_, errNum, status := powerClearRequest.Call(ctx, uintptr(0x3))
-				if errNum != 0 {
-					fmt.Println("powerCreateRequest error", status)
-				}
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	create := kernel32.NewProc("PowerCreateRequest")
+	set := kernel32.NewProc("PowerSetRequest")
+	clear := kernel32.NewProc("PowerClearRequest")
+	return &PowerControl{acquire: func() (func() error, error) {
+		for _, proc := range []*windows.LazyProc{create, set, clear} {
+			if err := proc.Find(); err != nil {
+				return nil, err
 			}
 		}
-	}()
-	return powerControl
+		reasonString, err := windows.UTF16PtrFromString("GoHFS active connection")
+		if err != nil {
+			return nil, err
+		}
+		reason := powerRequestReason{flags: powerRequestContextSimpleString, simpleReasonString: reasonString}
+		handle, _, callErr := create.Call(uintptr(unsafe.Pointer(&reason)))
+		if windows.Handle(handle) == windows.InvalidHandle {
+			return nil, fmt.Errorf("PowerCreateRequest: %w", callErr)
+		}
+		if result, _, err := set.Call(handle, powerRequestSystemRequired); result == 0 {
+			return nil, errors.Join(fmt.Errorf("PowerSetRequest: %w", err), windows.CloseHandle(windows.Handle(handle)))
+		}
+		return func() error {
+			result, _, err := clear.Call(handle, powerRequestSystemRequired)
+			closeErr := windows.CloseHandle(windows.Handle(handle))
+			if result == 0 {
+				return errors.Join(fmt.Errorf("PowerClearRequest: %w", err), closeErr)
+			}
+			return closeErr
+		}, nil
+	}}
 }

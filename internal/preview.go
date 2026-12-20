@@ -27,6 +27,8 @@ type PreviewTask struct {
 	OnDone     func(err error)
 }
 
+const previewStagingName = ".preview-"
+
 type PreviewManager struct {
 	cacheDir   string
 	ffmpegPath string
@@ -120,7 +122,7 @@ func (m *PreviewManager) CleanCache(ttl time.Duration) {
 	var failedKeysToDelete []string
 
 	for _, file := range files {
-		if file.IsDir() || filepath.Ext(file.Name()) != ".jpg" {
+		if file.IsDir() || filepath.Ext(file.Name()) != ".jpg" || strings.HasPrefix(file.Name(), previewStagingName) {
 			continue
 		}
 
@@ -129,12 +131,10 @@ func (m *PreviewManager) CleanCache(ttl time.Duration) {
 			continue
 		}
 
-		id := strings.TrimSuffix(file.Name(), ".jpg")
-
 		if now.Sub(info.ModTime()) > ttl {
 			filePath := filepath.Join(m.cacheDir, file.Name())
 			if err := os.Remove(filePath); err == nil {
-				failedKeysToDelete = append(failedKeysToDelete, "preview-failed-"+id)
+				failedKeysToDelete = append(failedKeysToDelete, "preview-failed-"+file.Name())
 			}
 		}
 	}
@@ -157,6 +157,10 @@ func (m *PreviewManager) AddTask(src string, id string, videoExts []string) bool
 	if _, loaded := m.active.LoadOrStore(id, true); loaded {
 		return false
 	}
+	if m.IsFailed(id) {
+		m.active.Delete(id)
+		return false
+	}
 
 	ext := strings.ToLower(filepath.Ext(src))
 	mime := "image"
@@ -173,7 +177,7 @@ func (m *PreviewManager) AddTask(src string, id string, videoExts []string) bool
 		PreviewID:  id,
 		MimeType:   mime,
 		OnDone: func(err error) {
-			m.active.Delete(id)
+			defer m.active.Delete(id)
 			if err != nil {
 				log.Printf("Preview error for %s: %v. Marking as permanent failure.", src, err)
 				m.MarkAsFailed(id)
@@ -186,17 +190,35 @@ func (m *PreviewManager) AddTask(src string, id string, videoExts []string) bool
 func (m *PreviewManager) worker() {
 	defer m.wg.Done()
 	for task := range m.taskChan {
-		dst := m.GetPreviewPath(task.PreviewID)
-		var err error
-
+		generate := m.generateImagePreview
 		if task.MimeType == "video" {
-			err = m.generateVideoPreview(task.SourcePath, dst)
-		} else {
-			err = m.generateImagePreview(task.SourcePath, dst)
+			generate = m.generateVideoPreview
 		}
-
-		task.OnDone(err)
+		task.OnDone(m.publishPreview(task, generate))
 	}
+}
+
+func (m *PreviewManager) publishPreview(task PreviewTask, generate func(string, string) error) error {
+	file, err := os.CreateTemp(m.cacheDir, previewStagingName+"*.jpg")
+	if err != nil {
+		return err
+	}
+	staging := file.Name()
+	defer os.Remove(staging)
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := generate(task.SourcePath, staging); err != nil {
+		return err
+	}
+	info, err := os.Stat(staging)
+	if err != nil {
+		return err
+	}
+	if info.Size() == 0 {
+		return fmt.Errorf("empty preview output")
+	}
+	return os.Rename(staging, m.GetPreviewPath(task.PreviewID))
 }
 
 func (m *PreviewManager) ResetFailedStates() error {
@@ -284,9 +306,12 @@ func (m *PreviewManager) generateImagePreview(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer outFile.Close()
-
-	return jpeg.Encode(outFile, newImg, &jpeg.Options{Quality: 75})
+	encodeErr := jpeg.Encode(outFile, newImg, &jpeg.Options{Quality: 75})
+	closeErr := outFile.Close()
+	if encodeErr != nil {
+		return encodeErr
+	}
+	return closeErr
 }
 
 // parseDurationToSeconds конвертирует строку вида "01:23:45.67" в секунды (float64)

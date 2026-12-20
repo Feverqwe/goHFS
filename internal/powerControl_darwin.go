@@ -2,63 +2,40 @@
 
 package internal
 
-import (
-	"sync/atomic"
-	"time"
+/*
+#cgo LDFLAGS: -framework IOKit -framework CoreFoundation
 
-	"github.com/caseymrm/go-caffeinate"
+#include <IOKit/pwr_mgt/IOPMLib.h>
+
+static IOReturn preventIdleSleep(IOPMAssertionID *id) {
+	return IOPMAssertionCreateWithName(
+		kIOPMAssertPreventUserIdleSystemSleep,
+		kIOPMAssertionLevelOn,
+		CFSTR("GoHFS active connection"),
+		id
+	);
+}
+*/
+import "C"
+
+import (
+	"fmt"
+	"time"
 )
 
-type PowerControl struct {
-	count int32
-	ch    chan int
-}
-
-func (s *PowerControl) Inc() {
-	if atomic.LoadInt32(&s.count) == 0 {
-		s.ch <- 1
-	}
-	atomic.AddInt32(&s.count, 1)
-}
-
-func (s *PowerControl) Dec() {
-	count := atomic.AddInt32(&s.count, -1)
-	if count == 0 {
-		s.ch <- 0
-	}
-}
-
 func GetPowerControl() *PowerControl {
-	powerControl := &PowerControl{
-		ch: make(chan int),
+	return &PowerControl{acquire: preventIdleSleep, idleDelay: 5 * time.Second}
+}
+
+func preventIdleSleep() (func() error, error) {
+	var id C.IOPMAssertionID
+	if result := C.preventIdleSleep(&id); result != C.kIOReturnSuccess {
+		return nil, fmt.Errorf("create power assertion: IOKit error 0x%x", uint32(result))
 	}
-	c := caffeinate.Caffeinate{
-		IdleSystem: true,
-		// System:     true,
-	}
-	go func() {
-		isActive := false
-		for {
-			v := <-powerControl.ch
-			switch v {
-			case 1:
-				isActive = true
-				if !c.Running() {
-					go func() {
-						c.Start()
-						for {
-							time.Sleep(5 * time.Second)
-							if !isActive {
-								break
-							}
-						}
-						c.Stop()
-					}()
-				}
-			case 0:
-				isActive = false
-			}
+	return func() error {
+		if result := C.IOPMAssertionRelease(id); result != C.kIOReturnSuccess {
+			return fmt.Errorf("release power assertion: IOKit error 0x%x", uint32(result))
 		}
-	}()
-	return powerControl
+		return nil
+	}, nil
 }

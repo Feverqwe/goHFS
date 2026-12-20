@@ -4,7 +4,6 @@ go 1.26.0
 
 require (
 	github.com/NYTimes/gziphandler v1.1.1
-	github.com/caseymrm/go-caffeinate v1.0.0
 	github.com/gabyx/githooks/githooks v1.1.1
 	github.com/getlantern/systray v1.2.2
 	github.com/juju/fslock v0.0.0-20160525022230-4d5c94c67b4b
