@@ -377,12 +377,6 @@ func handleDiskUsage(router *Router, config *Config) {
 		Path string `json:"path"`
 	}
 
-	type DirSize struct {
-		DirCount  int64 `json:"dirCount"`
-		FileCount int64 `json:"fileCount"`
-		TotalSize int64 `json:"totalSize"`
-	}
-
 	router.Get("/~/diskUsage", func(w http.ResponseWriter, r *http.Request) {
 		apiCall(w, func() (*DiskUsage, error) {
 			place := NormalizePath(r.URL.Query().Get("place"))
@@ -407,25 +401,15 @@ func handleDiskUsage(router *Router, config *Config) {
 	})
 
 	router.Get("/~/dirSize", func(w http.ResponseWriter, r *http.Request) {
-		apiCall(w, func() (*DirSize, error) {
+		apiCall(w, func() (DirectoryInfo, error) {
 			place := NormalizePath(r.URL.Query().Get("place"))
 
 			osFullPath, err := config.GetPlaceOsPath(place)
 			if err != nil {
-				return nil, err
+				return DirectoryInfo{}, err
 			}
 
-			fs := os.DirFS(osFullPath)
-
-			dirInfo, _ := GetDirInfo(fs)
-
-			resule := &DirSize{
-				DirCount:  dirInfo.DirCount,
-				FileCount: dirInfo.FileCount,
-				TotalSize: dirInfo.TotalSize,
-			}
-
-			return resule, nil
+			return GetDirInfo(os.DirFS(osFullPath))
 		})
 	})
 }
@@ -510,7 +494,7 @@ func handleAction(router *Router, config *Config, doReload func() error) {
 				return "", errors.New("place is not writable")
 			}
 
-			err = os.Mkdir(osPath, 0600)
+			err = os.Mkdir(osPath, 0700)
 
 			return "ok", err
 		})

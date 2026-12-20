@@ -117,8 +117,10 @@ func SearchFiles(config *Config, storage *boltstorage.BoltStorage, place, fullPa
 	}
 
 	previewExtensions := make(map[string]bool)
-	for _, ext := range append(config.PreviewVideoExts, config.PreviewImageExts...) {
-		previewExtensions[strings.ToLower(ext)] = true
+	for _, extensions := range [][]string{config.PreviewVideoExts, config.PreviewImageExts} {
+		for _, ext := range extensions {
+			previewExtensions[strings.ToLower(ext)] = true
+		}
 	}
 
 	results := make([]SearchResult, 0)
@@ -203,6 +205,10 @@ func SearchFiles(config *Config, storage *boltstorage.BoltStorage, place, fullPa
 	}
 
 	for _, root := range searchRoots {
+		// Follow the selected directory even if its URL points to a symlink.
+		if resolved, err := filepath.EvalSymlinks(root.osPath); err == nil {
+			root.osPath = resolved
+		}
 		err := filepath.WalkDir(root.osPath, func(osPath string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				if entry != nil && entry.IsDir() {

@@ -1,41 +1,37 @@
 package internal
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 )
 
 type DirectoryInfo struct {
-	DirCount  int64
-	FileCount int64
-	TotalSize int64
+	DirCount  int64 `json:"dirCount"`
+	FileCount int64 `json:"fileCount"`
+	TotalSize int64 `json:"totalSize"`
 }
 
-// GetDirInfo Traverse each root of the file tree in parallel returning the
-// total file count and total size of all the files.
-func GetDirInfo(fSys fs.FS) (dirInfo DirectoryInfo, errs []error) {
-	err := fs.WalkDir(fSys, ".", func(p string, d fs.DirEntry, err error) error {
-		fileInfo, walkErr := d.Info()
-		if walkErr != nil && !errors.Is(err, fs.ErrNotExist) {
-			_, _ = fmt.Fprintf(os.Stderr, "error reading file info: %v error: %v\n", p, walkErr)
-			errs = append(errs, walkErr)
+func GetDirInfo(fSys fs.FS) (DirectoryInfo, error) {
+	var info DirectoryInfo
+	err := fs.WalkDir(fSys, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-
-		if fileInfo.IsDir() {
-			dirInfo.DirCount++
+		if entry.IsDir() {
+			info.DirCount++
 			return nil
 		}
-
-		dirInfo.FileCount++
-		dirInfo.TotalSize += fileInfo.Size()
+		fileInfo, err := entry.Info()
+		if err != nil {
+			return fmt.Errorf("read file information for %q: %w", name, err)
+		}
+		info.FileCount++
+		info.TotalSize += fileInfo.Size()
 		return nil
 	})
 	if err != nil {
-		errs = append(errs, err)
-		return dirInfo, errs
+		return DirectoryInfo{}, err
 	}
 
-	return dirInfo, nil
+	return info, nil
 }

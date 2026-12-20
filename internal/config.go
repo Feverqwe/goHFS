@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -54,15 +56,25 @@ type Config struct {
 var APP_ID = "com.rndnm.gohfs"
 
 func (s *Config) GetAddress() string {
-	return s.Address + ":" + strconv.Itoa(s.Port)
+	return net.JoinHostPort(s.host(), strconv.Itoa(s.Port))
 }
 
 func (s *Config) GetBrowserAddress() string {
-	addr := s.Address
-	if addr == "" || addr == "0.0.0.0" {
+	addr := s.host()
+	ip := net.ParseIP(addr)
+	if ip != nil && ip.IsUnspecified() && strings.Contains(addr, ":") {
+		addr = "::1"
+	} else if addr == "" || addr == "0.0.0.0" {
 		addr = "127.0.0.1"
 	}
-	return "http://" + addr + ":" + strconv.Itoa(s.Port)
+	return (&url.URL{Scheme: "http", Host: net.JoinHostPort(addr, strconv.Itoa(s.Port))}).String()
+}
+
+func (s *Config) host() string {
+	if strings.HasPrefix(s.Address, "[") && strings.HasSuffix(s.Address, "]") {
+		return s.Address[1 : len(s.Address)-1]
+	}
+	return s.Address
 }
 
 func (s *Config) GetPublibPath(place string) (pub string, relPlace string) {

@@ -59,3 +59,18 @@ func TestUploadDirectories(t *testing.T) {
 		t.Fatalf("existing file changed: got %q, %v", data, err)
 	}
 }
+
+func TestMkdirAllowsCreatingFilesInside(t *testing.T) {
+	public := t.TempDir()
+	config := Config{Public: public, prepWritablePatterns: PrepPatterns([]string{"/folder"})}
+	router := NewRouter()
+	handleAction(router, &config, nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/~/mkdir", bytes.NewBufferString(`{"place":"/","name":"folder"}`)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("mkdir returned %d: %s", response.Code, response.Body)
+	}
+	if err := os.WriteFile(filepath.Join(public, "folder", "file.txt"), nil, 0600); err != nil {
+		t.Fatalf("cannot create a file in the new folder: %v", err)
+	}
+}

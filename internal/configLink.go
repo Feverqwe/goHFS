@@ -2,6 +2,7 @@ package internal
 
 import (
 	"os"
+	"sync"
 	"time"
 )
 
@@ -16,16 +17,16 @@ type Link struct {
 	Place    string `json:"place" yaml:"place"`
 	Target   string `json:"target" yaml:"target"`
 	CacheTTL int64  `json:"cacheTTL" yaml:"cacheTTL"`
+	mu       sync.Mutex
 	cache    LinkCache
 }
 
-func (s *Link) HasCache() bool {
-	return s.CacheTTL > 0 && s.cache.expiresAt > time.Now().Unix()
-}
-
 func (s *Link) GetCache(f string) LinkCache {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	cache := s.cache
-	if s.HasCache() {
+	if s.CacheTTL > 0 && cache.expiresAt > time.Now().Unix() {
 		return cache
 	}
 

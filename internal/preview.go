@@ -261,15 +261,18 @@ func (m *PreviewManager) generateImagePreview(src, dst string) error {
 	}
 
 	bounds := img.Bounds()
+	if bounds.Empty() {
+		return fmt.Errorf("invalid image dimensions %v", bounds.Size())
+	}
 	width, height := bounds.Dx(), bounds.Dy()
 	maxDim := 300
 
 	if width > maxDim || height > maxDim {
 		if width > height {
-			height = (height * maxDim) / width
+			height = max(1, (height*maxDim)/width)
 			width = maxDim
 		} else {
-			width = (width * maxDim) / height
+			width = max(1, (width*maxDim)/height)
 			height = maxDim
 		}
 	}
