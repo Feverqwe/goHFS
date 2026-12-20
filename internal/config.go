@@ -87,15 +87,16 @@ func (s *Config) IsWritable(targetPath string) bool {
 	lowPath := strings.ToLower(targetPath)
 
 	for _, p := range s.prepWritablePatterns {
+		matchPath := lowPath
 		if p.patternType == IsExtraPtrn {
 			partCount := p.partCount
 			pathParts := strings.SplitN(lowPath, "/", partCount+1)
 			if len(pathParts) < partCount {
 				continue
 			}
-			lowPath = strings.Join(pathParts[0:partCount], "/")
+			matchPath = strings.Join(pathParts[0:partCount], "/")
 		}
-		m, _ := filepath.Match(p.pattern, lowPath)
+		m, _ := filepath.Match(p.pattern, matchPath)
 		if p.isExclude && m {
 			return false
 		}
