@@ -3,6 +3,7 @@ package internal
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -158,32 +159,36 @@ func getNewConfig() Config {
 	return config
 }
 
-func LoadConfig() Config {
+func LoadConfig(createIfMissing bool) (Config, error) {
 	config := getNewConfig()
 	yamlPath := getConfigYamlPath()
 	jsonPath := getConfigJsonPath()
 
 	if data, err := os.ReadFile(yamlPath); err == nil {
 		if err := yaml.Unmarshal(data, &config); err != nil {
-			log.Println("Load YAML config error:", err)
+			return Config{}, fmt.Errorf("load YAML config: %w", err)
 		}
 	} else if os.IsNotExist(err) {
 		if jsonData, jsonErr := os.ReadFile(jsonPath); jsonErr == nil {
 			if err := json.Unmarshal(jsonData, &config); err != nil {
-				log.Println("Load legacy JSON config error:", err)
-			} else {
-				log.Println("Migrating legacy config.json to config.yaml...")
-				_ = SaveConfig(config)
+				return Config{}, fmt.Errorf("load legacy JSON config: %w", err)
 			}
-		} else if os.IsNotExist(jsonErr) {
-			if err := os.MkdirAll(getProfilePath(), 0750); err != nil {
-				log.Println("Create profile path error", err)
-			}
-
+			log.Println("Migrating legacy config.json to config.yaml...")
 			if err := SaveConfig(config); err != nil {
-				log.Println("Write new YAML config error", err)
+				return Config{}, fmt.Errorf("migrate legacy config: %w", err)
 			}
+		} else if os.IsNotExist(jsonErr) && createIfMissing {
+			if err := os.MkdirAll(getProfilePath(), 0750); err != nil {
+				return Config{}, fmt.Errorf("create profile path: %w", err)
+			}
+			if err := SaveConfig(config); err != nil {
+				return Config{}, fmt.Errorf("write new YAML config: %w", err)
+			}
+		} else {
+			return Config{}, fmt.Errorf("read config: %w", jsonErr)
 		}
+	} else {
+		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 
 	if config.ExtHandle == nil {
@@ -194,18 +199,15 @@ func LoadConfig() Config {
 	}
 
 	config.prepWritablePatterns = PrepPatterns(config.WritablePatterns)
-	return config
+	return config, nil
 }
 
 func SaveConfig(config Config) error {
-	path := getConfigYamlPath()
-	reader := bytes.NewReader(nil)
-	if data, err := yaml.Marshal(config); err == nil {
-		reader.Reset(data)
-		err = atomic.WriteFile(path, reader)
+	data, err := yaml.Marshal(config)
+	if err != nil {
 		return err
 	}
-	return nil
+	return atomic.WriteFile(getConfigYamlPath(), bytes.NewReader(data))
 }
 
 func getConfigYamlPath() string {

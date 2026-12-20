@@ -29,7 +29,7 @@ type JsonSuccessResponse struct {
 	Result interface{} `json:"result"`
 }
 
-func HandleApi(router *Router, config *Config, storage *boltstorage.BoltStorage, debugUi bool, doReload func(), previewMgr *PreviewManager) {
+func HandleApi(router *Router, config *Config, storage *boltstorage.BoltStorage, debugUi bool, doReload func() error, previewMgr *PreviewManager) {
 	apiRouter := NewRouter()
 	gzipHandler := gziphandler.GzipHandler(apiRouter)
 
@@ -465,7 +465,7 @@ func handleStorage(router *Router, storage *boltstorage.BoltStorage) {
 	})
 }
 
-func handleAction(router *Router, config *Config, doReload func()) {
+func handleAction(router *Router, config *Config, doReload func() error) {
 	type RemovePayload struct {
 		Place string `json:"place"`
 		Name  string `json:"name"`
@@ -619,9 +619,7 @@ func handleAction(router *Router, config *Config, doReload func()) {
 
 	router.Post("/~/reloadConfig", func(w http.ResponseWriter, r *http.Request) {
 		apiCall(w, func() (string, error) {
-			doReload()
-
-			return "ok", nil
+			return "ok", doReload()
 		})
 	})
 

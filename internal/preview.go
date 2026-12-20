@@ -31,18 +31,18 @@ type PreviewManager struct {
 	cacheDir   string
 	ffmpegPath string
 	taskChan   chan PreviewTask
-	active     sync.Map
+	active     *sync.Map
 	wg         sync.WaitGroup
 	mu         sync.RWMutex
 	isClosed   bool
 	storage    *boltstorage.BoltStorage
 }
 
-func NewPreviewManager(config *Config, storage *boltstorage.BoltStorage) *PreviewManager {
+func NewPreviewManager(config *Config, storage *boltstorage.BoltStorage, previous *PreviewManager) (*PreviewManager, error) {
 	cacheDir := GetPreviewsPath()
 	err := os.MkdirAll(cacheDir, 0755)
 	if err != nil {
-		log.Fatalf("Failed to create previews cache directory: %v", err)
+		return nil, fmt.Errorf("create previews cache directory: %w", err)
 	}
 
 	workers := config.PreviewWorkers
@@ -50,10 +50,16 @@ func NewPreviewManager(config *Config, storage *boltstorage.BoltStorage) *Previe
 		workers = 1
 	}
 
+	// The old workers may still be writing to the same cache after reload.
+	active := new(sync.Map)
+	if previous != nil {
+		active = previous.active
+	}
 	mgr := &PreviewManager{
 		cacheDir:   cacheDir,
 		ffmpegPath: config.FfmpegPath,
 		taskChan:   make(chan PreviewTask, 100),
+		active:     active,
 		storage:    storage,
 	}
 
@@ -63,7 +69,7 @@ func NewPreviewManager(config *Config, storage *boltstorage.BoltStorage) *Previe
 		go mgr.worker()
 	}
 
-	return mgr
+	return mgr, nil
 }
 
 func (m *PreviewManager) GetPreviewID(osPath string, modTime int64) string {

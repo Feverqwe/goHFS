@@ -13,7 +13,7 @@ import (
 
 var icon []byte
 
-func TrayIcon(config *Config, callChan chan string) {
+func TrayIcon(currentConfig func() (Config, error), updateConfig func(func(*Config)) error, reload func() error) {
 	if icon == nil {
 		data, err := assets.WWW.ReadFile("icon.ico")
 		if err != nil {
@@ -38,6 +38,15 @@ func TrayIcon(config *Config, callChan chan string) {
 		mReloadConfig := subConfig.AddSubMenuItem("Reload config", "Reload config")
 
 		mQuit := systray.AddMenuItem("Quit", "Quit")
+		withConfig := func(action func(Config) error) {
+			config, err := currentConfig()
+			if err == nil {
+				err = action(config)
+			}
+			if err != nil && err.Error() != "Canceled" {
+				log.Println("Tray action:", err)
+			}
+		}
 
 		go func() {
 			for {
@@ -45,53 +54,41 @@ func TrayIcon(config *Config, callChan chan string) {
 				case <-mQuit.ClickedCh:
 					systray.Quit()
 				case <-mOpen.ClickedCh:
-					err := open.Run(config.GetBrowserAddress())
-					if err != nil {
-						log.Println("Open url error", err)
-					}
+					withConfig(func(config Config) error { return open.Run(config.GetBrowserAddress()) })
 				case <-mSetPublicPath.ClickedCh:
-					result, err := ShowFolderSelection("Change public path", config.Public)
-					if err != nil {
-						if err.Error() != "Canceled" {
-							log.Println("Select folder error", err)
+					withConfig(func(config Config) error {
+						folder, err := ShowFolderSelection("Change public path", config.Public)
+						if err != nil {
+							return err
 						}
-					} else {
-						config.Public = result
-						if err := SaveConfig(*config); err == nil {
-							callChan <- "reload"
-						}
-					}
+						return updateConfig(func(config *Config) { config.Public = folder })
+					})
 				case <-mSetPort.ClickedCh:
-					result, err := ShowEntry("Change port", "Enter port number:", strconv.Itoa(config.Port))
-					if err != nil {
-						if err.Error() != "Canceled" {
-							log.Println("Enter port error", err)
+					withConfig(func(config Config) error {
+						result, err := ShowEntry("Change port", "Enter port number:", strconv.Itoa(config.Port))
+						if err != nil {
+							return err
 						}
-					} else {
-						portStr := result
-						if port, err := strconv.Atoi(portStr); err == nil {
-							config.Port = port
-							if err := SaveConfig(*config); err == nil {
-								callChan <- "reload"
-							}
+						port, err := strconv.Atoi(result)
+						if err != nil {
+							return err
 						}
-					}
+						return updateConfig(func(config *Config) { config.Port = port })
+					})
 				case <-mSetAddress.ClickedCh:
-					result, err := ShowEntry("Change address", "Enter address:", config.Address)
-					if err != nil {
-						if err.Error() != "Canceled" {
-							log.Println("Enter address error", err)
+					withConfig(func(config Config) error {
+						address, err := ShowEntry("Change address", "Enter address:", config.Address)
+						if err != nil {
+							return err
 						}
-					} else {
-						config.Address = result
-						if err := SaveConfig(*config); err == nil {
-							callChan <- "reload"
-						}
-					}
+						return updateConfig(func(config *Config) { config.Address = address })
+					})
 				case <-mOpenProfilePath.ClickedCh:
 					open.Start(getProfilePath())
 				case <-mReloadConfig.ClickedCh:
-					callChan <- "reload"
+					if err := reload(); err != nil {
+						log.Println("Reload config:", err)
+					}
 				}
 			}
 		}()

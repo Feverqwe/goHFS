@@ -2,7 +2,7 @@
 
 package internal
 
-func TrayIcon(config *Config, callChan chan string) {
+func TrayIcon(func() (Config, error), func(func(*Config)) error, func() error) {
 	loopChan := make(chan string)
 	<-loopChan
 }

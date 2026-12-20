@@ -2,7 +2,6 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"goHfs/internal"
 	boltstorage "goHfs/internal/boltStorage"
 	"log"
@@ -17,71 +16,19 @@ func main() {
 		panic(err)
 	}
 
-	var config internal.Config
-	var previewMgr *internal.PreviewManager
-
-	var powerControl = internal.GetPowerControl()
-
-	storage := boltstorage.GetStorage(internal.GetBoltStoragePath())
-
-	callChan := make(chan string)
-
-	doReload := func() {
-		callChan <- "reload"
-	}
-
-	go func() {
-		var httpServer *http.Server
-
-		go doReload()
-
-		for {
-			v := <-callChan
-			fmt.Println("callChan", v)
-
-			switch v {
-			case "reload":
-				config = internal.LoadConfig()
-
-				if httpServer != nil {
-					httpServer.Close()
-				}
-
-				if previewMgr != nil {
-					previewMgr.Close()
-				}
-
-				router := internal.NewRouter()
-				previewMgr = internal.NewPreviewManager(&config, storage)
-
-				powerLock(router, powerControl)
-				internal.HandleApi(router, &config, storage, DEBUG_UI, doReload, previewMgr)
-				internal.HandleDir(router, &config, storage, DEBUG_UI)
-				fsServer(router)
-
-				address := config.GetAddress()
-
-				log.Printf("Listening on %s...", address)
-				httpServer = &http.Server{
-					Addr:    address,
-					Handler: router,
-				}
-
-				go func() {
-					err := httpServer.ListenAndServe()
-					if err != nil {
-						log.Println("Server error", err)
-					}
-				}()
-			}
-		}
-	}()
-
 	disableTrayIconPtr := flag.Bool("disableTrayIcon", false, "Disable tray icon")
 	flag.Parse()
 
+	service := &httpService{
+		storage:      boltstorage.GetStorage(internal.GetBoltStoragePath()),
+		powerControl: internal.GetPowerControl(),
+	}
+	if err := service.reload(); err != nil {
+		log.Println("Start HTTP server:", err)
+	}
+
 	if !*disableTrayIconPtr {
-		internal.TrayIcon(&config, callChan)
+		internal.TrayIcon(service.currentConfig, service.updateConfig, service.reload)
 	} else {
 		loopChan := make(chan string)
 		<-loopChan
