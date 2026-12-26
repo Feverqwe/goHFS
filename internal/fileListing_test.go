@@ -27,6 +27,9 @@ func TestFileListingBrowseAndSeek(t *testing.T) {
 	t.Cleanup(func() { storage.Close() })
 	router := NewRouter()
 	HandleFileListing(router, config, storage)
+	HandleApi(router, config, storage, false, nil, nil)
+	HandleDir(router, config, storage, false)
+	router.Use(ServeFile)
 
 	request := func(method string, target *url.URL, byteRange string, wantStatus int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -58,25 +61,36 @@ func TestFileListingBrowseAndSeek(t *testing.T) {
 		return target
 	}
 
-	for _, rootPath := range []string{"/~/dir/", "/~/kodi/"} {
-		root := &url.URL{Path: rootPath}
-		list := request(http.MethodGet, root, "", http.StatusOK)
-		folder := follow(root, list.Body.String(), "Media folder/")
-		list = request(http.MethodGet, folder, "", http.StatusOK)
-		file := follow(folder, list.Body.String(), name)
+	root := &url.URL{Path: "/~/dir/"}
+	list := request(http.MethodGet, root, "", http.StatusOK)
+	folder := follow(root, list.Body.String(), "Media folder/")
+	list = request(http.MethodGet, folder, "", http.StatusOK)
+	file := follow(folder, list.Body.String(), name)
 
-		head := request(http.MethodHead, file, "", http.StatusOK)
-		if head.Body.Len() != 0 || head.Header().Get("Accept-Ranges") != "bytes" {
-			t.Fatalf("unexpected HEAD response for %s: %v, %q", file, head.Header(), head.Body.String())
-		}
+	head := request(http.MethodHead, file, "", http.StatusOK)
+	if head.Body.Len() != 0 || head.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("unexpected HEAD response for %s: %v, %q", file, head.Header(), head.Body.String())
+	}
+	partial := request(http.MethodGet, file, "bytes=3-5", http.StatusPartialContent)
+	if got := partial.Body.String(); got != "345" || partial.Header().Get("Content-Range") != "bytes 3-5/10" {
+		t.Fatalf("unexpected partial response for %s: %v, %q", file, partial.Header(), got)
+	}
+	request(http.MethodDelete, file, "", http.StatusMethodNotAllowed)
+	full := request(http.MethodGet, file, "", http.StatusOK)
+	if got := full.Body.String(); got != content {
+		t.Fatalf("%s served %q, want %q", file, got, content)
+	}
+
+	// Both routes must serve index.html directly, with byte ranges.
+	if err := os.WriteFile(filepath.Join(media, "index.html"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, filePath := range []string{"/Media folder/index.html", "/~/dir/Media folder/index.html"} {
+		file := &url.URL{Path: filePath}
 		partial := request(http.MethodGet, file, "bytes=3-5", http.StatusPartialContent)
-		if got := partial.Body.String(); got != "345" || partial.Header().Get("Content-Range") != "bytes 3-5/10" {
-			t.Fatalf("unexpected partial response for %s: %v, %q", file, partial.Header(), got)
-		}
-		request(http.MethodDelete, file, "", http.StatusMethodNotAllowed)
-		full := request(http.MethodGet, file, "", http.StatusOK)
-		if got := full.Body.String(); got != content {
-			t.Fatalf("%s served %q, want %q", file, got, content)
+		if got := partial.Body.String(); got != "345" {
+			t.Fatalf("%s served %q, want %q", file, got, "345")
 		}
 	}
+	request(http.MethodGet, &url.URL{Path: "/~/getStore", RawQuery: "place=/"}, "", http.StatusOK)
 }

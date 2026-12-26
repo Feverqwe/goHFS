@@ -81,7 +81,7 @@ HTTP. Replace the IP address and port with those of your GoHFS server. The
 listing is read-only and supports seeking during media playback.
 
 In Kodi, open **Videos → Files → Add videos…** and enter this URL as the source
-path. Existing Kodi sources using `/~/kodi/` still work.
+path.
 
 ### Platform packages
 

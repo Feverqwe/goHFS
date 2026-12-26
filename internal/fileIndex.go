@@ -85,7 +85,7 @@ func HandleDir(router *Router, config *Config, storage *boltstorage.BoltStorage,
 		http.ServeContent(writer, r, "index.html", time.Now(), reader)
 	}))
 
-	router.Custom([]string{http.MethodGet, http.MethodHead}, []string{}, func(w http.ResponseWriter, r *http.Request) {
+	router.Custom([]string{http.MethodGet, http.MethodHead}, nil, func(w http.ResponseWriter, r *http.Request) {
 		place := NormalizePath(r.URL.Path)
 
 		osFullPath, err := config.GetPlaceOsPath(place)
@@ -109,11 +109,9 @@ func HandleDir(router *Router, config *Config, storage *boltstorage.BoltStorage,
 			return
 		}
 
-		SetParam(r, "place", place)
-		SetParam(r, "path", osFullPath)
-
+		SetParam(r, filePathParam, osFullPath)
 		if next, ok := GetNext(r); ok {
-			defer next()
+			next()
 		}
 	})
 }

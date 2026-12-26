@@ -115,7 +115,10 @@ func (s *httpService) apply(config internal.Config, save bool) error {
 	internal.HandleFileListing(router, &config, s.storage)
 	internal.HandleApi(router, &config, s.storage, DEBUG_UI, s.reload, previews)
 	internal.HandleDir(router, &config, s.storage, DEBUG_UI)
-	fsServer(router)
+	router.Use(internal.ServeFile)
+	router.Use(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
 
 	s.activeMu.Lock()
 	previous := s.active

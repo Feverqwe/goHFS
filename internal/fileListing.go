@@ -12,22 +12,19 @@ import (
 )
 
 const fileListingPath = "/~/dir"
-const legacyKodiPath = "/~/kodi"
 
 func HandleFileListing(router *Router, config *Config, storage *boltstorage.BoltStorage) {
-	paths := []string{fileListingPath, "^" + fileListingPath + "/", legacyKodiPath, "^" + legacyKodiPath + "/"}
-	router.Custom(nil, paths, func(w http.ResponseWriter, r *http.Request) {
+	paths := []string{fileListingPath, "^" + fileListingPath + "/"}
+	listingRouter := NewRouter()
+	router.Custom(nil, paths, listingRouter.ServeHTTP)
+	listingRouter.Use(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
 
-		place, ok := strings.CutPrefix(r.URL.Path, fileListingPath)
-		if !ok {
-			place = strings.TrimPrefix(r.URL.Path, legacyKodiPath)
-		}
-		place = NormalizePath(place)
+		place := NormalizePath(strings.TrimPrefix(r.URL.Path, fileListingPath))
 		fullPath, err := config.GetPlaceOsPath(place)
 		if err != nil {
 			w.WriteHeader(http.StatusForbidden)
@@ -53,15 +50,12 @@ func HandleFileListing(router *Router, config *Config, storage *boltstorage.Bolt
 			return
 		}
 
-		file, err := os.Open(fullPath)
-		if err != nil {
-			HandleOpenFileError(err, w)
-			return
+		SetParam(r, filePathParam, fullPath)
+		if next, ok := GetNext(r); ok {
+			next()
 		}
-		defer file.Close()
-
-		http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 	})
+	listingRouter.Use(ServeFile)
 }
 
 func serveFileListing(w http.ResponseWriter, r *http.Request, files []*File) {
