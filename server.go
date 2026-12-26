@@ -112,7 +112,7 @@ func (s *httpService) apply(config internal.Config, save bool) error {
 
 	router := internal.NewRouter()
 	powerLock(router, s.powerControl)
-	internal.HandleKodi(router, &config, s.storage)
+	internal.HandleFileListing(router, &config, s.storage)
 	internal.HandleApi(router, &config, s.storage, DEBUG_UI, s.reload, previews)
 	internal.HandleDir(router, &config, s.storage, DEBUG_UI)
 	fsServer(router)

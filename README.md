@@ -74,13 +74,14 @@ To run without the tray icon on macOS or Windows:
 ./goHFS -disableTrayIcon
 ```
 
-### Kodi
+### HTTP directory listing
 
-In Kodi, open **Videos → Files → Add videos…** and enter
-`http://192.168.1.10:8080/~/kodi/` as the source path. Replace the IP address
-and port with those of your GoHFS server. Open the source under **Videos → Files**
-to browse folders and play files directly. The source is read-only and supports
-seeking during playback.
+Open `http://192.168.1.10:8080/~/dir/` to browse folders and open files over
+HTTP. Replace the IP address and port with those of your GoHFS server. The
+listing is read-only and supports seeking during media playback.
+
+In Kodi, open **Videos → Files → Add videos…** and enter this URL as the source
+path. Existing Kodi sources using `/~/kodi/` still work.
 
 ### Platform packages
 

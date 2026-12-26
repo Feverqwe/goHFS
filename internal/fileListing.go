@@ -11,17 +11,23 @@ import (
 	"time"
 )
 
-const kodiPath = "/~/kodi"
+const fileListingPath = "/~/dir"
+const legacyKodiPath = "/~/kodi"
 
-func HandleKodi(router *Router, config *Config, storage *boltstorage.BoltStorage) {
-	router.Custom(nil, []string{kodiPath, "^" + kodiPath + "/"}, func(w http.ResponseWriter, r *http.Request) {
+func HandleFileListing(router *Router, config *Config, storage *boltstorage.BoltStorage) {
+	paths := []string{fileListingPath, "^" + fileListingPath + "/", legacyKodiPath, "^" + legacyKodiPath + "/"}
+	router.Custom(nil, paths, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
 
-		place := NormalizePath(strings.TrimPrefix(r.URL.Path, kodiPath))
+		place, ok := strings.CutPrefix(r.URL.Path, fileListingPath)
+		if !ok {
+			place = strings.TrimPrefix(r.URL.Path, legacyKodiPath)
+		}
+		place = NormalizePath(place)
 		fullPath, err := config.GetPlaceOsPath(place)
 		if err != nil {
 			w.WriteHeader(http.StatusForbidden)
@@ -39,7 +45,7 @@ func HandleKodi(router *Router, config *Config, storage *boltstorage.BoltStorage
 				http.Redirect(w, r, target.String(), http.StatusMovedPermanently)
 				return
 			}
-			serveKodiDirectory(w, r, GetIndexStore(config, storage, place, fullPath).Files)
+			serveFileListing(w, r, GetIndexStore(config, storage, place, fullPath).Files)
 			return
 		}
 		if !info.Mode().IsRegular() || strings.HasSuffix(r.URL.Path, "/") {
@@ -58,7 +64,7 @@ func HandleKodi(router *Router, config *Config, storage *boltstorage.BoltStorage
 	})
 }
 
-func serveKodiDirectory(w http.ResponseWriter, r *http.Request, files []*File) {
+func serveFileListing(w http.ResponseWriter, r *http.Request, files []*File) {
 	var body strings.Builder
 	body.WriteString("<!doctype html>\n<html lang=\"en\"><meta charset=\"utf-8\"><title>GoHFS</title><table>\n")
 	for _, file := range files {

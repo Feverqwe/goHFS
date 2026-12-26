@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-func TestKodiBrowseAndSeek(t *testing.T) {
+func TestFileListingBrowseAndSeek(t *testing.T) {
 	const name = "Фильм #1 + 100% & extras.mkv"
 	const content = "0123456789"
 	media := t.TempDir()
@@ -23,10 +23,10 @@ func TestKodiBrowseAndSeek(t *testing.T) {
 		Public: t.TempDir(),
 		Links:  []*Link{{Place: "/Media folder", Target: media}},
 	}
-	storage := boltstorage.GetStorage(filepath.Join(t.TempDir(), "kodi.db"))
+	storage := boltstorage.GetStorage(filepath.Join(t.TempDir(), "storage.db"))
 	t.Cleanup(func() { storage.Close() })
 	router := NewRouter()
-	HandleKodi(router, config, storage)
+	HandleFileListing(router, config, storage)
 
 	request := func(method string, target *url.URL, byteRange string, wantStatus int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -58,23 +58,25 @@ func TestKodiBrowseAndSeek(t *testing.T) {
 		return target
 	}
 
-	root := &url.URL{Path: "/~/kodi/"}
-	list := request(http.MethodGet, root, "", http.StatusOK)
-	folder := follow(root, list.Body.String(), "Media folder/")
-	list = request(http.MethodGet, folder, "", http.StatusOK)
-	file := follow(folder, list.Body.String(), name)
+	for _, rootPath := range []string{"/~/dir/", "/~/kodi/"} {
+		root := &url.URL{Path: rootPath}
+		list := request(http.MethodGet, root, "", http.StatusOK)
+		folder := follow(root, list.Body.String(), "Media folder/")
+		list = request(http.MethodGet, folder, "", http.StatusOK)
+		file := follow(folder, list.Body.String(), name)
 
-	head := request(http.MethodHead, file, "", http.StatusOK)
-	if head.Body.Len() != 0 || head.Header().Get("Accept-Ranges") != "bytes" {
-		t.Fatalf("unexpected HEAD response: %v, %q", head.Header(), head.Body.String())
-	}
-	partial := request(http.MethodGet, file, "bytes=3-5", http.StatusPartialContent)
-	if got := partial.Body.String(); got != "345" || partial.Header().Get("Content-Range") != "bytes 3-5/10" {
-		t.Fatalf("unexpected partial file response: %v, %q", partial.Header(), got)
-	}
-	request(http.MethodDelete, file, "", http.StatusMethodNotAllowed)
-	full := request(http.MethodGet, file, "", http.StatusOK)
-	if got := full.Body.String(); got != content {
-		t.Fatalf("served %q, want %q", got, content)
+		head := request(http.MethodHead, file, "", http.StatusOK)
+		if head.Body.Len() != 0 || head.Header().Get("Accept-Ranges") != "bytes" {
+			t.Fatalf("unexpected HEAD response for %s: %v, %q", file, head.Header(), head.Body.String())
+		}
+		partial := request(http.MethodGet, file, "bytes=3-5", http.StatusPartialContent)
+		if got := partial.Body.String(); got != "345" || partial.Header().Get("Content-Range") != "bytes 3-5/10" {
+			t.Fatalf("unexpected partial response for %s: %v, %q", file, partial.Header(), got)
+		}
+		request(http.MethodDelete, file, "", http.StatusMethodNotAllowed)
+		full := request(http.MethodGet, file, "", http.StatusOK)
+		if got := full.Body.String(); got != content {
+			t.Fatalf("%s served %q, want %q", file, got, content)
+		}
 	}
 }
